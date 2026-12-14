@@ -23,7 +23,11 @@ export default function App() {
   const [activeDeck, setActiveDeck] = useState(null);
   const [cameraOn, setCameraOn] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [autoScanning, setAutoScanning] = useState(false);
   const cameraRef = useRef(null);
+  const autoScanRef = useRef(false);
+  const lastAutoCardRef = useRef(null);
+  const missedAutoFramesRef = useRef(0);
 
   useEffect(() => {
     AsyncStorage.getItem(STORE).then(raw => {
@@ -92,45 +96,97 @@ export default function App() {
   };
 
 
+  const recognizeFromCamera = async () => {
+    if (!cameraRef.current) return null;
+    const photo = await cameraRef.current.takePictureAsync({ quality: 0.85, skipProcessing: false });
+    if (!photo?.uri) return null;
+    const lines = await extractTextFromImage(photo.uri);
+    const candidates = (Array.isArray(lines) ? lines : [])
+      .map(line => String(line).replace(/[^\\p{L}\\p{N}'’ -]/gu, " ").replace(/\\s+/g, " ").trim())
+      .filter(line => line.length >= 3 && line.length <= 48)
+      .slice(0, 8);
+    for (const candidate of candidates) {
+      try {
+        const response = await fetch("https://api.scryfall.com/cards/named?fuzzy=" + encodeURIComponent(candidate), {
+          headers: { "User-Agent": "MagicBeyond/1.0 (Android app)", "Accept": "application/json" }
+        });
+        if (response.ok) {
+          const card = await response.json();
+          if (card?.id && card?.name) return { card, candidate };
+        }
+      } catch {}
+    }
+    return { card: null, candidate: candidates[0] || "" };
+  };
+
   const captureAndRecognize = async () => {
-    if (!cameraRef.current || scanning) return;
+    if (scanning || autoScanning) return;
     setScanning(true);
     try {
-      const photo = await cameraRef.current.takePictureAsync({ quality: 0.85, skipProcessing: false });
-      if (!photo?.uri) throw new Error("The camera did not return a photo.");
-      const lines = await extractTextFromImage(photo.uri);
-      const candidates = (Array.isArray(lines) ? lines : [])
-        .map(line => String(line).replace(/[^\p{L}\p{N}'’ -]/gu, " ").replace(/\s+/g, " ").trim())
-        .filter(line => line.length >= 3 && line.length <= 48)
-        .slice(0, 8);
-      if (!candidates.length) {
-        Alert.alert("No card name found", "Try holding the card steady, filling the frame with the card, and avoiding glare.");
+      const result = await recognizeFromCamera();
+      if (!result?.card) {
+        if (result?.candidate) setQuery(result.candidate);
+        Alert.alert("Couldn't identify that card", result?.candidate
+          ? "I read some text, but couldn't match it. The best guess is in the search box."
+          : "Try holding the full card steady with less glare.");
         return;
       }
-      let matched = null;
-      for (const candidate of candidates) {
-        try {
-          const response = await fetch("https://api.scryfall.com/cards/named?fuzzy=" + encodeURIComponent(candidate), { headers: { "User-Agent": "MagicBeyond/1.0 (Android app)", "Accept": "application/json" } });
-          if (response.ok) {
-            const card = await response.json();
-            if (card?.id && card?.name) { matched = card; break; }
-          }
-        } catch {}
-      }
-      if (!matched) {
-        setQuery(candidates[0]);
-        Alert.alert("Couldn't identify that card", "I read some text, but couldn't match it to a Magic card. The best guess is in the search box so you can edit it.");
-        return;
-      }
-      setQuery(matched.name);
-      setResults([matched]);
+      setQuery(result.card.name);
+      setResults([result.card]);
       setCameraOn(false);
-      Alert.alert("Card recognised", "Found " + matched.name + ". Check the match below, then tap Add.");
+      Alert.alert("Card recognised", "Found " + result.card.name + ". Check the match below, then tap Add.");
     } catch (error) {
-      Alert.alert("Scan failed", error?.message || "Try again with better lighting and the card held steady.");
+      Alert.alert("Scan failed", error?.message || "Try again with better lighting.");
     } finally {
       setScanning(false);
     }
+  };
+
+  const startAutoScan = async () => {
+    if (autoScanRef.current || scanning) return;
+    autoScanRef.current = true;
+    lastAutoCardRef.current = null;
+    missedAutoFramesRef.current = 0;
+    setAutoScanning(true);
+    while (autoScanRef.current) {
+      setScanning(true);
+      try {
+        const result = await recognizeFromCamera();
+        if (result?.card) {
+          missedAutoFramesRef.current = 0;
+          const card = result.card;
+          setQuery(card.name);
+          setResults([card]);
+          if (lastAutoCardRef.current !== card.id) {
+            lastAutoCardRef.current = card.id;
+            setCollection(old => {
+              const found = old.find(item => item.id === card.id);
+              if (found) return old.map(item => item.id === card.id ? { ...item, qty: item.qty + 1 } : item);
+              return [...old, {
+                id: card.id, name: card.name, set: card.set_name,
+                image: card.image_uris?.small || card.card_faces?.[0]?.image_uris?.small || null,
+                qty: 1
+              }];
+            });
+          }
+        } else {
+          missedAutoFramesRef.current += 1;
+          if (missedAutoFramesRef.current >= 2) lastAutoCardRef.current = null;
+        }
+      } catch (error) {
+        // Keep auto-scan running; the next frame may be clearer.
+      } finally {
+        setScanning(false);
+      }
+      if (autoScanRef.current) await new Promise(resolve => setTimeout(resolve, 1300));
+    }
+    setAutoScanning(false);
+    setScanning(false);
+  };
+
+  const stopAutoScan = () => {
+    autoScanRef.current = false;
+    setAutoScanning(false);
   };
 
   const owned = (cardId) => collection.find(c => c.id === cardId)?.qty || 0;
@@ -196,11 +252,12 @@ export default function App() {
         <View style={s.cameraWrap}>
           {permission?.granted ? <CameraView ref={cameraRef} style={s.camera} facing="back" /> : <Text style={s.muted}>Waiting for camera permission…</Text>}
           <View style={s.searchRow}>
-            <TouchableOpacity style={[s.primaryBtn, { flex: 1, alignItems: "center" }]} disabled={scanning} onPress={captureAndRecognize}><Text style={s.btnText}>{scanning ? "Reading card…" : "Capture & identify"}</Text></TouchableOpacity>
-            <TouchableOpacity style={s.smallBtn} onPress={() => setCameraOn(false)}><Text style={s.btnText}>Close</Text></TouchableOpacity>
+            <TouchableOpacity style={[s.primaryBtn, { flex: 1, alignItems: "center" }]} disabled={scanning || autoScanning} onPress={captureAndRecognize}><Text style={s.btnText}>{scanning && !autoScanning ? "Reading card…" : "Capture once"}</Text></TouchableOpacity>
+            <TouchableOpacity style={[s.primaryBtn, { flex: 1, alignItems: "center" }]} disabled={scanning && !autoScanning} onPress={autoScanning ? stopAutoScan : startAutoScan}><Text style={s.btnText}>{autoScanning ? "Stop auto scan" : "Start auto scan"}</Text></TouchableOpacity>
           </View>
+          <TouchableOpacity style={s.smallBtn} onPress={() => { stopAutoScan(); setCameraOn(false); }}><Text style={s.btnText}>Close camera</Text></TouchableOpacity>
           {scanning ? <ActivityIndicator color={PURPLE} /> : null}
-          <Text style={s.muted}>Hold the full card in frame, keep the title clear, and avoid reflections. Recognition runs on your phone.</Text>
+          <Text style={s.muted}>{autoScanning ? "Auto scan is running. Show one card at a time; move it away before scanning another copy of the same card." : "Hold the full card in frame, keep the title clear, and avoid reflections."} Recognition runs on your phone.</Text>
         </View>
       )}
       {searchPanel(false)}
