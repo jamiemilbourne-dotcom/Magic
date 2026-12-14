@@ -18,11 +18,6 @@
           "cameraPermission": "Magic Beyond uses your camera to identify Magic cards."
         }
       ]
-    ],
-    "extra": {
-      "eas": {
-        "projectId": "REPLACE_WITH_EAS_PROJECT_ID"
-      }
-    }
+    ]
   }
 }
