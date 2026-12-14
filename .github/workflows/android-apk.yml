@@ -52,11 +52,11 @@ jobs:
       - name: Download APK
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: npx eas-cli@latest build:download --latest --platform android --output=magic-beyond.apk
+        run: npx eas-cli@latest build:download --platform android --non-interactive
 
       - name: Make APK available
         uses: actions/upload-artifact@v4
         with:
           name: magic-beyond-android-apk
-          path: magic-beyond.apk
+          path: '*.apk'
           retention-days: 14
