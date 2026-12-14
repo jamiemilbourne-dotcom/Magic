@@ -47,7 +47,8 @@ export default function App() {
       const response = await fetch(
         "https://api.scryfall.com/cards/search?q=" +
         encodeURIComponent(query.trim()) +
-        "&unique=cards&order=name"
+        "&unique=cards&order=name",
+        { headers: { "User-Agent": "MagicBeyond/1.0 (Android app)", "Accept": "application/json" } }
       );
       const data = await response.json();
       if (!response.ok) {
@@ -109,7 +110,7 @@ export default function App() {
       let matched = null;
       for (const candidate of candidates) {
         try {
-          const response = await fetch("https://api.scryfall.com/cards/named?fuzzy=" + encodeURIComponent(candidate));
+          const response = await fetch("https://api.scryfall.com/cards/named?fuzzy=" + encodeURIComponent(candidate), { headers: { "User-Agent": "MagicBeyond/1.0 (Android app)", "Accept": "application/json" } });
           if (response.ok) {
             const card = await response.json();
             if (card?.id && card?.name) { matched = card; break; }
