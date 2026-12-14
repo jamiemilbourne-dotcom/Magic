@@ -1,7 +1,8 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform, SafeAreaView, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View, Image } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { CameraView, useCameraPermissions } from "expo-camera";
+import { extractTextFromImage } from "expo-text-extractor";
 
 const PURPLE = "#B99AFF";
 const BG = "#10101B";
@@ -21,6 +22,8 @@ export default function App() {
   const [deckName, setDeckName] = useState("");
   const [activeDeck, setActiveDeck] = useState(null);
   const [cameraOn, setCameraOn] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const cameraRef = useRef(null);
 
   useEffect(() => {
     AsyncStorage.getItem(STORE).then(raw => {
@@ -83,6 +86,48 @@ export default function App() {
     Alert.alert("Deck updated", card.name + " added to decklist.");
   };
 
+
+  const captureAndRecognize = async () => {
+    if (!cameraRef.current || scanning) return;
+    setScanning(true);
+    try {
+      const photo = await cameraRef.current.takePictureAsync({ quality: 0.85, skipProcessing: false });
+      if (!photo?.uri) throw new Error("The camera did not return a photo.");
+      const lines = await extractTextFromImage(photo.uri);
+      const candidates = (Array.isArray(lines) ? lines : [])
+        .map(line => String(line).replace(/[^\p{L}\p{N}'’ -]/gu, " ").replace(/\s+/g, " ").trim())
+        .filter(line => line.length >= 3 && line.length <= 48)
+        .slice(0, 8);
+      if (!candidates.length) {
+        Alert.alert("No card name found", "Try holding the card steady, filling the frame with the card, and avoiding glare.");
+        return;
+      }
+      let matched = null;
+      for (const candidate of candidates) {
+        try {
+          const response = await fetch("https://api.scryfall.com/cards/named?fuzzy=" + encodeURIComponent(candidate));
+          if (response.ok) {
+            const card = await response.json();
+            if (card?.id && card?.name) { matched = card; break; }
+          }
+        } catch {}
+      }
+      if (!matched) {
+        setQuery(candidates[0]);
+        Alert.alert("Couldn't identify that card", "I read some text, but couldn't match it to a Magic card. The best guess is in the search box so you can edit it.");
+        return;
+      }
+      setQuery(matched.name);
+      setResults([matched]);
+      setCameraOn(false);
+      Alert.alert("Card recognised", "Found " + matched.name + ". Check the match below, then tap Add.");
+    } catch (error) {
+      Alert.alert("Scan failed", error?.message || "Try again with better lighting and the card held steady.");
+    } finally {
+      setScanning(false);
+    }
+  };
+
   const owned = (cardId) => collection.find(c => c.id === cardId)?.qty || 0;
   const active = decks.find(d => d.id === activeDeck);
   const missing = active?.cards.flatMap(card => {
@@ -133,7 +178,7 @@ export default function App() {
   const renderScan = () => (
     <ScrollView contentContainerStyle={s.content}>
       <Text style={s.pageTitle}>Card Scanner</Text>
-      <Text style={s.muted}>Camera capture is ready as the next step in card recognition. For now, you can search Scryfall and add the exact printing to your collection.</Text>
+      <Text style={s.muted}>Take a photo and Magic Beyond will read the card title, look it up, and show you a match to confirm before adding it.</Text>
       {!cameraOn ? (
         <TouchableOpacity style={s.primaryWide} onPress={async () => {
           if (!permission?.granted) {
@@ -144,9 +189,13 @@ export default function App() {
         }}><Text style={s.btnText}>Open camera</Text></TouchableOpacity>
       ) : (
         <View style={s.cameraWrap}>
-          {permission?.granted ? <CameraView style={s.camera} facing="back" /> : <Text style={s.muted}>Waiting for camera permission…</Text>}
-          <TouchableOpacity style={s.smallBtn} onPress={() => setCameraOn(false)}><Text style={s.btnText}>Close camera</Text></TouchableOpacity>
-          <Text style={s.muted}>Automatic card-name recognition is not enabled yet; this camera preview is the foundation for it.</Text>
+          {permission?.granted ? <CameraView ref={cameraRef} style={s.camera} facing="back" /> : <Text style={s.muted}>Waiting for camera permission…</Text>}
+          <View style={s.searchRow}>
+            <TouchableOpacity style={[s.primaryBtn, { flex: 1, alignItems: "center" }]} disabled={scanning} onPress={captureAndRecognize}><Text style={s.btnText}>{scanning ? "Reading card…" : "Capture & identify"}</Text></TouchableOpacity>
+            <TouchableOpacity style={s.smallBtn} onPress={() => setCameraOn(false)}><Text style={s.btnText}>Close</Text></TouchableOpacity>
+          </View>
+          {scanning ? <ActivityIndicator color={PURPLE} /> : null}
+          <Text style={s.muted}>Hold the full card in frame, keep the title clear, and avoid reflections. Recognition runs on your phone.</Text>
         </View>
       )}
       {searchPanel(false)}
