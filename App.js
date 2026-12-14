@@ -44,20 +44,24 @@ export default function App() {
     if (!query.trim()) return;
     setSearching(true);
     try {
-      const response = await fetch("https://api.scryfall.com/cards/named?fuzzy=" + encodeURIComponent(query.trim()));
-      if (!response.ok) throw new Error("No matching card found");
-      const card = await response.json();
-      setResults([card]);
-    } catch (e) {
-      try {
-        const response = await fetch("https://api.scryfall.com/cards/search?q=" + encodeURIComponent(query.trim()) + "&unique=cards");
-        const data = await response.json();
+      const response = await fetch(
+        "https://api.scryfall.com/cards/search?q=" +
+        encodeURIComponent(query.trim()) +
+        "&unique=cards&order=name"
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        setResults([]);
+        Alert.alert("No cards found", data.details || "Try another card name.");
+      } else {
         setResults(data.data || []);
         if (!data.data?.length) Alert.alert("No cards found", "Try another card name.");
-      } catch {
-        Alert.alert("Search unavailable", "Check your internet connection and try again.");
       }
-    } finally { setSearching(false); }
+    } catch {
+      Alert.alert("Search unavailable", "Check your internet connection and try again.");
+    } finally {
+      setSearching(false);
+    }
   };
 
   const addToCollection = (card) => {
