@@ -8,7 +8,9 @@
     "android": {
       "package": "com.magicbeyond.collection",
       "permissions": [
-        "CAMERA"
+        "CAMERA",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "plugins": [
@@ -17,7 +19,14 @@
         {
           "cameraPermission": "Magic Beyond uses your camera to identify Magic cards."
         }
-      ]
-    ]
+      ],
+      "expo-status-bar"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "f7cc6cc3-3337-467b-a73b-44f91db729b7"
+      }
+    },
+    "owner": "icarumbas-team"
   }
 }
