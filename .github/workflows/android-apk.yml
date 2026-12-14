@@ -52,7 +52,10 @@ jobs:
       - name: Download APK
         env:
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-        run: npx eas-cli@latest build:download --platform android --non-interactive
+        run: |
+          npx eas-cli@latest build:list --platform android --status finished --limit 1 --json --non-interactive > builds.json
+          BUILD_ID=$(node -e "const x=require('./builds.json'); const b=Array.isArray(x) ? x[0] : (x.builds || [])[0]; if (!b?.id) process.exit(1); console.log(b.id)")
+          npx eas-cli@latest build:download --build-id "$BUILD_ID" --non-interactive
 
       - name: Make APK available
         uses: actions/upload-artifact@v4
