@@ -1,0 +1,62 @@
+name: Build Magic Beyond APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android-apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out app
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Align Expo packages
+        run: npx expo install --fix
+
+      - name: Check Expo project configuration
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Add an EXPO_TOKEN secret in GitHub repository Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          if ! node -e "const c=require('./app.json'); process.exit(c.expo?.extra?.eas?.projectId ? 0 : 1)"; then
+            npx eas-cli@latest init --force --non-interactive
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add app.json
+            git diff --cached --quiet || git commit -m "Link Expo EAS project"
+            git push
+          fi
+
+      - name: Build APK with EAS
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: npx eas-cli@latest build --platform android --profile preview --non-interactive --wait
+
+      - name: Download APK
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: npx eas-cli@latest build:download --latest --platform android --output=magic-beyond.apk
+
+      - name: Make APK available
+        uses: actions/upload-artifact@v4
+        with:
+          name: magic-beyond-android-apk
+          path: magic-beyond.apk
+          retention-days: 14
