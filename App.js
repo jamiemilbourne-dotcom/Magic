@@ -314,7 +314,7 @@ export default function App() {
         {tab === "Home" ? renderHome() : tab === "Scan" ? renderScan() : tab === "Collection" ? renderCollection() : renderDecks()}
       </View>
       <View style={s.nav}>
-        {["Home", "Scan", "Collection", "Decks"].map(item => <TouchableOpacity key={item} onPress={() => { setTab(item); setCameraOn(false); }} style={s.navItem}><Text style={[s.navIcon, tab === item && s.activeNav]}>{item === "Home" ? "⌂" : item === "Scan" ? "▣" : item === "Collection" ? "▤" : "⚔"}</Text><Text style={[s.navText, tab === item && s.activeNav]}>{item}</Text></TouchableOpacity>)}
+        {["Home", "Scan", "Collection", "Decks"].map(item => <TouchableOpacity key={item} onPress={() => { stopAutoScan(); setTab(item); setCameraOn(false); }} style={s.navItem}><Text style={[s.navIcon, tab === item && s.activeNav]}>{item === "Home" ? "⌂" : item === "Scan" ? "▣" : item === "Collection" ? "▤" : "⚔"}</Text><Text style={[s.navText, tab === item && s.activeNav]}>{item}</Text></TouchableOpacity>)}
       </View>
     </SafeAreaView>
   );
